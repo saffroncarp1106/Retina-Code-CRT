@@ -1,0 +1,6 @@
+// Windows icon for the exe. Qt also uses the IDI_ICON1 resource as every window's icon.
+IDI_ICON1 ICON "retina-code.ico"
+
+// Bundled fonts embedded as RCDATA so the Windows exe is self-contained.
+101 RCDATA "fonts/safont/SafFont-Clean.ttf"
+102 RCDATA "fonts/ibm-bios/PxPlus_IBM_BIOS.ttf"

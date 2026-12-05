@@ -3182,32 +3182,17 @@ static void show_run_location(void *context, const QUrl &link)
     center_caret(*view);
 }
 
-static void show_output(EditorWindow &window, bool pop_out = false)
+static void show_output(EditorWindow &window)
 {
-    bool created = false;
     if (!window.run_pane) {
         window.run_pane = new RunPane(&window);
         window.addDockWidget(Qt::BottomDockWidgetArea, window.run_pane);
-        window.resizeDocks({window.run_pane}, {180}, Qt::Vertical);
+        window.resizeDocks({window.run_pane}, {170}, Qt::Vertical);
         window.run_pane->link_clicked = show_run_location;
         window.run_pane->link_context = &window;
-        created = true;
-    }
-
-    if (pop_out && !window.run_pane->isFloating()) {
-        window.run_pane->setFloating(true);
-        window.run_pane->resize(720, 420);
-        window.run_pane->move(window.frameGeometry().center() - QPoint(360, 210));
-    } else if (pop_out && created) {
-        window.run_pane->resize(720, 420);
     }
 
     window.run_pane->show();
-    if (pop_out) {
-        window.run_pane->raise();
-        window.run_pane->activateWindow();
-        window.run_pane->output.setFocus();
-    }
 }
 
 // Runs the current tab, or stops the run going on. A tab with unsaved changes, or one never saved, runs from a
@@ -3222,8 +3207,10 @@ static void run_current_file(EditorWindow &window)
     if (!view)
         return;
 
-    show_output(window, true);
-    window.run_pane->setWindowTitle(QStringLiteral("Output — ") + view->document.name);
+    show_output(window);
+#ifdef Q_OS_WIN
+    AllowSetForegroundWindow(ASFW_ANY);
+#endif
     window.run_view = view;
     window.run_path = saved_path(*view);
     if (window.run_path.isEmpty() || view->text.modified || view->document.file_missing) {

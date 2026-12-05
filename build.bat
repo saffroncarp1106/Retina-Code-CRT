@@ -60,4 +60,4 @@ cl /nologo /O2 /std:c++20 /utf-8 /permissive- /Zc:__cplusplus /MD /EHs-c- /D_HAS
    /I "%QT%\include\QtGui\%QT_VER%" /I "%QT%\include\QtGui\%QT_VER%\QtGui" ^
    %DEFINES% source\main_qt.cpp build\retina-code.res /Fo%OUT%\ /Fe%OUT%\RetinaCode.exe ^
    /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /INCREMENTAL:NO /MANIFEST:NO ^
-   /LIBPATH:"%QT%\lib" Qt6Core.lib Qt6Gui.lib Qt6Widgets.lib winhttp.lib delayimp.lib /DELAYLOAD:winhttp.dll
+   /LIBPATH:"%QT%\lib" Qt6Core.lib Qt6Gui.lib Qt6Widgets.lib user32.lib winhttp.lib delayimp.lib /DELAYLOAD:winhttp.dll

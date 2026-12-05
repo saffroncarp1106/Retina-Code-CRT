@@ -102,6 +102,38 @@ static void read_channel(RunJob &job, QProcess &process, QProcess::ProcessChanne
     }
 }
 
+#ifdef Q_OS_WIN
+// Finds the first visible top-level window belonging to pid and brings it to the foreground.
+static bool bring_child_window_to_front(DWORD pid)
+{
+    struct Search {
+        DWORD pid;
+        HWND found;
+    } search = {pid, nullptr};
+
+    EnumWindows(
+        [](HWND hwnd, LPARAM param) -> BOOL {
+            Search *s = reinterpret_cast<Search *>(param);
+            DWORD window_pid = 0;
+            GetWindowThreadProcessId(hwnd, &window_pid);
+            if (window_pid == s->pid && IsWindowVisible(hwnd) && !GetWindow(hwnd, GW_OWNER)) {
+                s->found = hwnd;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&search));
+
+    if (!search.found)
+        return false;
+    if (IsIconic(search.found))
+        ShowWindow(search.found, SW_RESTORE);
+    BringWindowToTop(search.found);
+    SetForegroundWindow(search.found);
+    return true;
+}
+#endif
+
 // Runs the child to its end. It goes into a group of its own, so stopping it stops what it started too: a job
 // object on Windows that kills its processes when it closes, and on Unix a session of its own.
 int run_child(RunJob &job, const ChildCommand &child)
@@ -152,6 +184,8 @@ int run_child(RunJob &job, const ChildCommand &child)
     }
     qint64 group = process.processId();
 #ifdef Q_OS_WIN
+    if (child.kind == CHILD_PROGRAM)
+        AllowSetForegroundWindow(DWORD(group));
     HANDLE job_object = CreateJobObjectW(nullptr, nullptr);
     if (job_object) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
@@ -177,6 +211,9 @@ int run_child(RunJob &job, const ChildCommand &child)
     std::string typed;
     bool close = false;
     bool stopped = false;
+#ifdef Q_OS_WIN
+    bool raised_window = false;
+#endif
     for (;;) {
         if (job.stop && !stopped) {
             stopped = true;
@@ -188,6 +225,10 @@ int run_child(RunJob &job, const ChildCommand &child)
 #endif
             process.kill();
         }
+#ifdef Q_OS_WIN
+        if (child.kind == CHILD_PROGRAM && !stopped && !raised_window)
+            raised_window = bring_child_window_to_front(DWORD(group));
+#endif
         if (child.kind == CHILD_PROGRAM && !stopped && take_child_input(job, typed, close)) {
             if (!typed.empty())
                 process.write(typed.data(), qint64(typed.size()));
@@ -482,7 +523,7 @@ static void shut_down_run(RunPane &pane)
 RunPane::RunPane(QWidget *parent) : QDockWidget(QStringLiteral("Output"), parent)
 {
     setAllowedAreas(Qt::BottomDockWidgetArea);
-    setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetFloatable | QDockWidget::DockWidgetMovable);
+    setFeatures(QDockWidget::DockWidgetClosable);
     setWidget(&output);
 
     output.pane = this;

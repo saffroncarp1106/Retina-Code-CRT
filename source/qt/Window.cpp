@@ -665,6 +665,8 @@ struct EditorWindow : QMainWindow {
     QToolButton *rail_explorer_button = nullptr;
     QFrame *explorer_panel = nullptr;
     QFrame *explorer_header = nullptr;
+    QLabel *explorer_prompt = nullptr;
+    QLabel *explorer_summary = nullptr;
     QStackedWidget *explorer_stack = nullptr;
     QTreeWidget *explorer_tree = nullptr;
     QString workspace_folder;
@@ -3289,10 +3291,121 @@ static const int EXPLORER_PATH_ROLE = Qt::UserRole;
 static const int EXPLORER_IS_DIR_ROLE = Qt::UserRole + 1;
 static const int EXPLORER_LOADED_ROLE = Qt::UserRole + 2;
 
+// Tree widget that draws crisp Unix `tree`-style ├── / └── / │ branch connectors.
+struct BranchTreeWidget : QTreeWidget {
+    explicit BranchTreeWidget(QWidget *parent = nullptr) : QTreeWidget(parent)
+    {
+        setRootIsDecorated(false);
+    }
+
+    void drawBranches(QPainter *painter, const QRect &rect, const QModelIndex &index) const override
+    {
+        QModelIndexList chain;
+        for (QModelIndex cur = index; cur.isValid(); cur = cur.parent())
+            chain.prepend(cur);
+        int depth = int(chain.size()) - 1;
+        if (depth <= 0)
+            return;
+
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, false);
+        QColor branch_color = active_win98_chrome ? QColor(184, 184, 184) : palette().color(QPalette::Mid);
+        painter->setPen(QPen(branch_color, 1));
+
+        int indent = indentation();
+        int cy = rect.center().y();
+
+        // Draw vertical continuation lines │ for ancestor columns that have more siblings below.
+        for (int col = 0; col < depth - 1; ++col) {
+            const QModelIndex &anc = chain[col + 1];
+            int siblings = model()->rowCount(anc.parent());
+            if (anc.row() < siblings - 1) {
+                int cx = rect.left() + col * indent + indent / 2;
+                painter->drawLine(cx, rect.top(), cx, rect.bottom());
+            }
+        }
+
+        // Draw this item's own ├ or └ connector and horizontal arm ──.
+        int own_col = depth - 1;
+        int cx = rect.left() + own_col * indent + indent / 2;
+        int siblings = model()->rowCount(index.parent());
+        bool is_last = index.row() >= siblings - 1;
+        painter->drawLine(cx, rect.top(), cx, is_last ? cy : rect.bottom());
+        painter->drawLine(cx, cy, rect.right() - 2, cy);
+        painter->restore();
+    }
+};
+
+// Extracts the username from a path like C:/Users/<name>/... or /home/<name>/..., falling back to OS user.
+static QString username_from_path(const QString &path)
+{
+    QString clean = QDir::fromNativeSeparators(QDir::cleanPath(path));
+    QStringList parts = clean.split(u'/', Qt::SkipEmptyParts);
+    for (int i = 0; i + 1 < parts.size(); ++i) {
+        if (parts[i].compare(QStringLiteral("Users"), Qt::CaseInsensitive) == 0 ||
+            parts[i].compare(QStringLiteral("home"), Qt::CaseInsensitive) == 0) {
+            return parts[i + 1];
+        }
+    }
+    QString env_user = qEnvironmentVariable("USERNAME");
+    if (env_user.isEmpty())
+        env_user = qEnvironmentVariable("USER");
+    if (env_user.isEmpty())
+        env_user = QDir::home().dirName();
+    return env_user.isEmpty() ? QStringLiteral("user") : env_user;
+}
+
+static QString format_explorer_prompt(const QString &folder)
+{
+    QString user = username_from_path(folder);
+    QString clean = QDir::fromNativeSeparators(QDir::cleanPath(folder));
+    QString home = QDir::fromNativeSeparators(QDir::cleanPath(QDir::homePath()));
+    QString shown = clean;
+    if (!home.isEmpty() && clean.startsWith(home, Qt::CaseInsensitive)) {
+        shown = QStringLiteral("~") + clean.mid(home.size());
+    }
+    return user + QStringLiteral("@retina:") + shown + QStringLiteral("$ tree");
+}
+
+static void update_explorer_summary(EditorWindow &window)
+{
+    if (!window.explorer_summary || !window.explorer_tree)
+        return;
+    int dirs = 0, files = 0;
+    QTreeWidgetItemIterator it(window.explorer_tree);
+    bool skip_root = true;
+    while (*it) {
+        if (skip_root) {
+            skip_root = false;
+        } else if (!(*it)->data(0, EXPLORER_PATH_ROLE).toString().isEmpty()) {
+            if ((*it)->data(0, EXPLORER_IS_DIR_ROLE).toBool())
+                ++dirs;
+            else
+                ++files;
+        }
+        ++it;
+    }
+    window.explorer_summary->setText(
+        QStringLiteral("%1 %2, %3 %4")
+            .arg(dirs)
+            .arg(dirs == 1 ? QStringLiteral("directory") : QStringLiteral("directories"))
+            .arg(files)
+            .arg(files == 1 ? QStringLiteral("file") : QStringLiteral("files")));
+}
+
 static void apply_explorer_style(EditorWindow &window, bool win98_dark)
 {
     if (!window.activity_rail || !window.explorer_panel)
         return;
+
+    QFont tree_font = editor_code_font(QString::fromStdString(editor_settings.font_name));
+    tree_font.setPixelSize(std::clamp(editor_settings.font_size, 10, 14));
+    if (window.explorer_tree)
+        window.explorer_tree->setFont(tree_font);
+    if (window.explorer_prompt)
+        window.explorer_prompt->setFont(tree_font);
+    if (window.explorer_summary)
+        window.explorer_summary->setFont(tree_font);
 
     if (win98_dark) {
         window.activity_rail->setStyleSheet(QStringLiteral(
@@ -3307,8 +3420,10 @@ static void apply_explorer_style(EditorWindow &window, bool win98_dark)
             "QFrame#explorerHeader QToolButton { background: #1C1C1C; color: #FFFFFF; border: 1px solid #6E6E6E; border-top-color: #FFFFFF; border-left-color: #FFFFFF; padding: 1px 5px; }"
             "QFrame#explorerHeader QToolButton:hover { background: #292929; border-color: #E0E0E0; }"
             "QFrame#explorerHeader QToolButton:pressed { background: #292929; border: 1px solid #FFFFFF; border-top-color: #6E6E6E; border-left-color: #6E6E6E; }"
+            "QLabel#explorerPrompt { background: #000000; color: #D7D7D7; padding: 4px 6px 2px 6px; }"
+            "QLabel#explorerSummary { background: #000000; color: #D7D7D7; padding: 3px 6px 4px 6px; border-top: 1px solid #292929; }"
             "QTreeWidget#explorerTree { background: #000000; color: #FFFFFF; border: none; outline: none; }"
-            "QTreeWidget#explorerTree::item { padding: 2px 4px; }"
+            "QTreeWidget#explorerTree::item { padding: 1px 4px; }"
             "QTreeWidget#explorerTree::item:hover { background: #292929; }"
             "QTreeWidget#explorerTree::item:selected { background: #3B3B3B; color: #FFFFFF; }"));
     } else {
@@ -3323,12 +3438,23 @@ static void apply_explorer_style(EditorWindow &window, bool win98_dark)
             "QFrame#explorerHeader QLabel { font-weight: bold; }"
             "QFrame#explorerHeader QToolButton { background: transparent; border: 1px solid transparent; padding: 1px 5px; }"
             "QFrame#explorerHeader QToolButton:hover { background: palette(alternate-base); border: 1px solid palette(mid); }"
+            "QLabel#explorerPrompt { background: palette(base); color: palette(text); padding: 4px 6px 2px 6px; }"
+            "QLabel#explorerSummary { background: palette(base); color: palette(midlight); padding: 3px 6px 4px 6px; border-top: 1px solid palette(mid); }"
             "QTreeWidget#explorerTree { background: palette(base); border: none; outline: none; }"
-            "QTreeWidget#explorerTree::item { padding: 2px 4px; }"));
+            "QTreeWidget#explorerTree::item { padding: 1px 4px; }"));
     }
+    if (window.explorer_tree)
+        window.explorer_tree->viewport()->update();
 }
 
-static void populate_explorer_directory(QTreeWidgetItem *parent, const QString &dir_path, QStyle *style)
+static bool is_script_or_executable(const QFileInfo &info)
+{
+    QString ext = info.suffix().toLower();
+    return info.isExecutable() || ext == QStringLiteral("sh") || ext == QStringLiteral("bat") ||
+           ext == QStringLiteral("cmd") || ext == QStringLiteral("ps1") || ext == QStringLiteral("exe");
+}
+
+static void populate_explorer_directory(QTreeWidgetItem *parent, const QString &dir_path, QStyle *)
 {
     while (parent->childCount() > 0)
         delete parent->takeChild(0);
@@ -3337,20 +3463,30 @@ static void populate_explorer_directory(QTreeWidgetItem *parent, const QString &
     QFileInfoList entries = dir.entryInfoList(
         QDir::Dirs | QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
         QDir::DirsFirst | QDir::IgnoreCase | QDir::Name);
-    QIcon folder_icon = style->standardIcon(QStyle::SP_DirIcon);
-    QIcon file_icon = style->standardIcon(QStyle::SP_FileIcon);
 
     for (const QFileInfo &info : entries) {
         QTreeWidgetItem *child = new QTreeWidgetItem(parent);
-        child->setText(0, info.fileName());
+        bool is_dir = info.isDir();
+        QString label = info.fileName();
+        if (info.isSymLink()) {
+            QString target = QFileInfo(info.symLinkTarget()).fileName();
+            if (!target.isEmpty())
+                label += QStringLiteral(" -> ") + target;
+            child->setForeground(0, QColor(85, 255, 255));
+        } else if (is_dir) {
+            child->setForeground(0, QColor(110, 139, 255));
+        } else if (is_script_or_executable(info)) {
+            child->setForeground(0, QColor(85, 255, 85));
+        } else {
+            child->setForeground(0, QColor(255, 255, 255));
+        }
+        child->setText(0, label);
         child->setToolTip(0, QDir::toNativeSeparators(info.absoluteFilePath()));
         child->setData(0, EXPLORER_PATH_ROLE, info.absoluteFilePath());
-        bool is_dir = info.isDir();
         child->setData(0, EXPLORER_IS_DIR_ROLE, is_dir);
         child->setData(0, EXPLORER_LOADED_ROLE, false);
-        child->setIcon(0, is_dir ? folder_icon : file_icon);
         if (is_dir)
-            new QTreeWidgetItem(child);    // placeholder so the expand arrow shows until expanded
+            new QTreeWidgetItem(child);    // placeholder so the folder can be expanded lazily
     }
     parent->setData(0, EXPLORER_LOADED_ROLE, true);
 }
@@ -3393,6 +3529,7 @@ static void open_workspace_folder(EditorWindow &window, const QString &folder, b
     if (title.isEmpty())
         title = QDir::toNativeSeparators(canonical);
     root->setText(0, title);
+    root->setForeground(0, QColor(110, 139, 255));
     root->setToolTip(0, QDir::toNativeSeparators(canonical));
     QFont bold = window.explorer_tree->font();
     bold.setBold(true);
@@ -3401,6 +3538,12 @@ static void open_workspace_folder(EditorWindow &window, const QString &folder, b
     root->setData(0, EXPLORER_IS_DIR_ROLE, true);
     populate_explorer_directory(root, canonical, window.style());
     root->setExpanded(true);
+
+    if (window.explorer_prompt) {
+        window.explorer_prompt->setText(format_explorer_prompt(canonical));
+        window.explorer_prompt->setToolTip(QDir::toNativeSeparators(canonical));
+    }
+    update_explorer_summary(window);
 
     window.explorer_stack->setCurrentIndex(1);
     set_explorer_visible(window, true, persist);
@@ -3537,23 +3680,41 @@ static EditorWindow *create_window()
     empty_layout->addWidget(empty_open_btn);
     empty_layout->addStretch(1);
 
-    QTreeWidget *explorer_tree = new QTreeWidget(explorer_stack);
+    QWidget *tree_page = new QWidget(explorer_stack);
+    QVBoxLayout *tree_page_layout = new QVBoxLayout(tree_page);
+    tree_page_layout->setContentsMargins(0, 0, 0, 0);
+    tree_page_layout->setSpacing(0);
+
+    QLabel *explorer_prompt = new QLabel(tree_page);
+    explorer_prompt->setObjectName(QStringLiteral("explorerPrompt"));
+    explorer_prompt->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
+    BranchTreeWidget *explorer_tree = new BranchTreeWidget(tree_page);
     explorer_tree->setObjectName(QStringLiteral("explorerTree"));
     explorer_tree->setHeaderHidden(true);
     explorer_tree->setAnimated(false);
-    explorer_tree->setIndentation(14);
+    explorer_tree->setIndentation(18);
     explorer_tree->setUniformRowHeights(true);
     explorer_tree->setFrameShape(QFrame::NoFrame);
     explorer_tree->setContextMenuPolicy(Qt::CustomContextMenu);
     explorer_tree->setAccessibleName(QStringLiteral("Explorer files"));
 
+    QLabel *explorer_summary = new QLabel(tree_page);
+    explorer_summary->setObjectName(QStringLiteral("explorerSummary"));
+
+    tree_page_layout->addWidget(explorer_prompt);
+    tree_page_layout->addWidget(explorer_tree, 1);
+    tree_page_layout->addWidget(explorer_summary);
+
     explorer_stack->addWidget(empty_page);
-    explorer_stack->addWidget(explorer_tree);
+    explorer_stack->addWidget(tree_page);
     explorer_layout->addWidget(explorer_header);
     explorer_layout->addWidget(explorer_stack, 1);
 
     window->explorer_panel = explorer_panel;
     window->explorer_header = explorer_header;
+    window->explorer_prompt = explorer_prompt;
+    window->explorer_summary = explorer_summary;
     window->explorer_stack = explorer_stack;
     window->explorer_tree = explorer_tree;
 
@@ -3607,8 +3768,10 @@ static EditorWindow *create_window()
     QObject::connect(rail_settings, &QToolButton::clicked, window, [window]() { show_settings_window(*window); });
 
     QObject::connect(explorer_tree, &QTreeWidget::itemExpanded, window, [window](QTreeWidgetItem *item) {
-        if (item->data(0, EXPLORER_IS_DIR_ROLE).toBool() && !item->data(0, EXPLORER_LOADED_ROLE).toBool())
+        if (item->data(0, EXPLORER_IS_DIR_ROLE).toBool() && !item->data(0, EXPLORER_LOADED_ROLE).toBool()) {
             populate_explorer_directory(item, item->data(0, EXPLORER_PATH_ROLE).toString(), window->style());
+            update_explorer_summary(*window);
+        }
     });
     QObject::connect(explorer_tree, &QTreeWidget::itemClicked, window, [window](QTreeWidgetItem *item) {
         QString path = item->data(0, EXPLORER_PATH_ROLE).toString();

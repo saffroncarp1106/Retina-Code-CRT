@@ -482,7 +482,7 @@ static void shut_down_run(RunPane &pane)
 RunPane::RunPane(QWidget *parent) : QDockWidget(QStringLiteral("Output"), parent)
 {
     setAllowedAreas(Qt::BottomDockWidgetArea);
-    setFeatures(QDockWidget::DockWidgetClosable);
+    setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetFloatable | QDockWidget::DockWidgetMovable);
     setWidget(&output);
 
     output.pane = this;

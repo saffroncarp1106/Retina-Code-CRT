@@ -81,6 +81,10 @@ void read_settings(const fs::path &path, EditorSettings &settings)
             read_setting_int(value, settings.line_height);
         else if (name == "show_line_numbers")
             read_setting_bool(value, settings.show_line_numbers);
+        else if (name == "show_explorer")
+            read_setting_bool(value, settings.show_explorer);
+        else if (name == "workspace_folder")
+            settings.workspace_folder.assign(value);
         else if (name == "vim_mode")
             read_setting_bool(value, settings.vim_mode);
         else if (name == "vim_control_keys")
@@ -133,9 +137,10 @@ bool write_settings(const fs::path &path, const EditorSettings &settings)
     const TextAppearance &text = settings.text_appearance;
     const VimSettings &vim = settings.vim;
     const CrtSettings &crt = settings.crt;
-    char bytes[2048];
+    char bytes[4096];
     int length = std::snprintf(bytes, sizeof bytes,
                                "theme = %.100s\nfont = %.100s\nfont_size = %d\nline_height = %d\nshow_line_numbers = %s\n"
+                               "show_explorer = %s\nworkspace_folder = %.512s\n"
                                "vim_mode = %s\nvim_control_keys = %.30s\nvim_ignore_case = %s\nvim_smart_case = %s\n"
                                "vim_highlight_search = %s\nvim_incremental_search = %s\nvim_system_clipboard = %s\n"
                                "vim_flash_yank = %s\nvim_relative_line_numbers = %s\n"
@@ -143,7 +148,9 @@ bool write_settings(const fs::path &path, const EditorSettings &settings)
                                "crt_mode = %d\ncrt_scanline_strength = %d\ncrt_scanline_spacing = %d\ncrt_rgb_brightness = %d\n"
                                "crt_bloom = %d\ncrt_halo = %d\ncrt_rgb_separation = %d\ncrt_curvature = %d\n",
                                settings.theme_name.c_str(), settings.font_name.c_str(), settings.font_size, settings.line_height,
-                               settings.show_line_numbers ? "true" : "false", settings.vim_mode ? "true" : "false",
+                               settings.show_line_numbers ? "true" : "false",
+                               settings.show_explorer ? "true" : "false", settings.workspace_folder.c_str(),
+                               settings.vim_mode ? "true" : "false",
                                vim.control_keys.c_str(), vim.ignore_case ? "true" : "false", vim.smart_case ? "true" : "false",
                                vim.highlight_search ? "true" : "false", vim.incremental_search ? "true" : "false",
                                vim.system_clipboard ? "true" : "false", vim.flash_yank ? "true" : "false",

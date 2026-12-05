@@ -52,6 +52,8 @@ struct EditorSettings {
     int font_size = 12;                   // in logical pixels, which are points on macOS
     int line_height = 100;                // a line's height, in percent of the font's own line spacing
     bool show_line_numbers = true;
+    bool show_explorer = true;
+    std::string workspace_folder;         // folder shown in the Explorer sidebar, or empty
     bool vim_mode = false;
     VimSettings vim;
     TextAppearance text_appearance;

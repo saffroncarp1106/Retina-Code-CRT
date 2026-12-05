@@ -5,6 +5,7 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -134,6 +135,105 @@ struct CloseIconEngine : QIconEngine {
         return engine;
     }
 };
+
+enum RailGlyph { RAIL_EXPLORER, RAIL_FOLDER, RAIL_FIND, RAIL_OUTPUT, RAIL_SETTINGS };
+
+// Crisp monochrome vector icons for the left activity rail, drawn in device pixels at any DPI.
+struct RailIconEngine : QIconEngine {
+    RailGlyph glyph = RAIL_EXPLORER;
+
+    void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State state) override
+    {
+        QColor color = QApplication::palette().color(QPalette::WindowText);
+        color.setAlpha(mode == QIcon::Disabled ? 90 : (state == QIcon::On || mode == QIcon::Active) ? 255 : 195);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, false);
+        QPen pen(color, 1.4);
+        pen.setJoinStyle(Qt::MiterJoin);
+        painter->setPen(pen);
+        painter->setBrush(Qt::NoBrush);
+        QRect r = rect.adjusted(3, 3, -3, -3);
+        int cx = r.center().x(), cy = r.center().y();
+
+        switch (glyph) {
+            case RAIL_EXPLORER: {
+                // Back sheet + front sheet, like VS Code's Explorer icon.
+                painter->drawRect(r.left() + 4, r.top() + 1, r.width() - 6, r.height() - 5);
+                painter->fillRect(r.left() + 1, r.top() + 4, r.width() - 6, r.height() - 5,
+                                  QApplication::palette().color(QPalette::Window));
+                painter->drawRect(r.left() + 1, r.top() + 4, r.width() - 6, r.height() - 5);
+                painter->drawLine(r.left() + 4, r.top() + 8, r.right() - 7, r.top() + 8);
+                painter->drawLine(r.left() + 4, r.top() + 11, r.right() - 9, r.top() + 11);
+                break;
+            }
+            case RAIL_FOLDER: {
+                QPolygon poly;
+                poly << QPoint(r.left() + 1, r.top() + 3)
+                     << QPoint(r.left() + 6, r.top() + 3)
+                     << QPoint(r.left() + 8, r.top() + 5)
+                     << QPoint(r.right() - 1, r.top() + 5)
+                     << QPoint(r.right() - 1, r.bottom() - 2)
+                     << QPoint(r.left() + 1, r.bottom() - 2);
+                painter->drawPolygon(poly);
+                break;
+            }
+            case RAIL_FIND: {
+                painter->setRenderHint(QPainter::Antialiasing, true);
+                int d = qMin(r.width(), r.height()) - 6;
+                painter->drawEllipse(r.left() + 2, r.top() + 2, d, d);
+                painter->drawLine(r.left() + 2 + d - 1, r.top() + 2 + d - 1, r.right() - 1, r.bottom() - 1);
+                break;
+            }
+            case RAIL_OUTPUT: {
+                painter->drawRect(r.adjusted(1, 2, -1, -2));
+                painter->drawLine(r.left() + 4, cy - 2, r.left() + 7, cy);
+                painter->drawLine(r.left() + 7, cy, r.left() + 4, cy + 2);
+                painter->drawLine(r.left() + 9, cy + 2, r.right() - 4, cy + 2);
+                break;
+            }
+            case RAIL_SETTINGS: {
+                painter->setRenderHint(QPainter::Antialiasing, true);
+                painter->drawEllipse(QPoint(cx, cy), 3, 3);
+                painter->drawEllipse(QPoint(cx, cy), 6, 6);
+                painter->drawLine(cx, r.top(), cx, r.top() + 2);
+                painter->drawLine(cx, r.bottom() - 2, cx, r.bottom());
+                painter->drawLine(r.left(), cy, r.left() + 2, cy);
+                painter->drawLine(r.right() - 2, cy, r.right(), cy);
+                break;
+            }
+        }
+        painter->restore();
+    }
+
+    QPixmap scaledPixmap(const QSize &size, QIcon::Mode mode, QIcon::State state, qreal scale) override
+    {
+        QPixmap pixmap(QSize(qRound(size.width() * scale), qRound(size.height() * scale)));
+        pixmap.fill(Qt::transparent);
+        pixmap.setDevicePixelRatio(scale);
+        QPainter painter(&pixmap);
+        paint(&painter, QRect(QPoint(0, 0), size), mode, state);
+        return pixmap;
+    }
+
+    QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override
+    {
+        return scaledPixmap(size, mode, state, 1);
+    }
+
+    QIconEngine *clone() const override
+    {
+        RailIconEngine *engine = new RailIconEngine;
+        engine->glyph = glyph;
+        return engine;
+    }
+};
+
+static QIcon make_rail_icon(RailGlyph glyph)
+{
+    RailIconEngine *engine = new RailIconEngine;
+    engine->glyph = glyph;
+    return QIcon(engine);
+}
 
 struct ApplicationStyle : QProxyStyle {
     bool win98_dark = false;
@@ -467,14 +567,14 @@ static const CrtControl CRT_CONTROLS[CRT_CONTROL_COUNT] = {
 // What the menu items do. Each item carries its command as its data.
 enum Command {
     COMMAND_NONE,
-    COMMAND_NEW_TAB, COMMAND_NEW_WINDOW, COMMAND_OPEN, COMMAND_SAVE, COMMAND_SAVE_AS, COMMAND_CLOSE_TAB, COMMAND_RUN, COMMAND_SETTINGS,
+    COMMAND_NEW_TAB, COMMAND_NEW_WINDOW, COMMAND_OPEN, COMMAND_OPEN_FOLDER, COMMAND_SAVE, COMMAND_SAVE_AS, COMMAND_CLOSE_TAB, COMMAND_RUN, COMMAND_SETTINGS,
     COMMAND_EXIT,
     COMMAND_UNDO, COMMAND_REDO, COMMAND_CUT, COMMAND_COPY, COMMAND_PASTE, COMMAND_SELECT_ALL, COMMAND_TOGGLE_COMMENT,
     COMMAND_SHOW_COMPLETIONS, COMMAND_FIND, COMMAND_FIND_NEXT, COMMAND_FIND_PREVIOUS, COMMAND_REPLACE, COMMAND_REPLACE_MATCH,
     COMMAND_REPLACE_ALL, COMMAND_CLOSE_FIND,
     COMMAND_CURSOR_ABOVE, COMMAND_CURSOR_BELOW, COMMAND_CURSORS_TO_LINE_ENDS, COMMAND_NEXT_OCCURRENCE, COMMAND_ALL_OCCURRENCES,
     COMMAND_UNDO_CURSORS,
-    COMMAND_ZOOM_IN, COMMAND_ZOOM_OUT, COMMAND_RESET_ZOOM, COMMAND_OUTPUT,
+    COMMAND_ZOOM_IN, COMMAND_ZOOM_OUT, COMMAND_RESET_ZOOM, COMMAND_EXPLORER, COMMAND_OUTPUT,
     COMMAND_LINE_NUMBERS, COMMAND_VIM_MODE, COMMAND_CRT_FILTER, COMMAND_SPLIT_RIGHT, COMMAND_SPLIT_DOWN, COMMAND_MARKDOWN_PREVIEW,
 };
 
@@ -560,6 +660,14 @@ struct EditorWindow : QMainWindow {
     // The central widget is the root of the groups' tree, which is never removed. Under it, a splitter always has
     // two or more children and the other orientation from its parent's. The active group is the one the menus, the
     // status bar and the find bar work on: the last one with focus.
+    GroupSplitter *workspace_splitter = nullptr;
+    QFrame *activity_rail = nullptr;
+    QToolButton *rail_explorer_button = nullptr;
+    QFrame *explorer_panel = nullptr;
+    QFrame *explorer_header = nullptr;
+    QStackedWidget *explorer_stack = nullptr;
+    QTreeWidget *explorer_tree = nullptr;
+    QString workspace_folder;
     GroupSplitter *root_splitter = nullptr;
     TabGroup *active_group = nullptr;
     DropOverlay *drop_overlay = nullptr;     // made for the first tab dragged over the window
@@ -568,6 +676,7 @@ struct EditorWindow : QMainWindow {
     QLabel *encoding_label = nullptr;
     QLabel *memory_label = nullptr;          // with SHOWS_MEMORY only
     int memory_timer = 0;
+    QAction *explorer_action = nullptr;
     QAction *line_numbers_action = nullptr;
     QAction *vim_mode_action = nullptr;
     QAction *crt_filter_action = nullptr;
@@ -1064,6 +1173,10 @@ static void show_active_tab(EditorWindow &window)
         show_find_matches(window);
         place_find_bar(window);
     }
+    if (window.explorer_action)
+        window.explorer_action->setChecked(window.explorer_panel && window.explorer_panel->isVisible());
+    if (window.rail_explorer_button)
+        window.rail_explorer_button->setChecked(window.explorer_panel && window.explorer_panel->isVisible());
     window.line_numbers_action->setChecked(editor_settings.show_line_numbers);
     window.vim_mode_action->setChecked(editor_settings.vim_mode);
     if (window.crt_filter_action)
@@ -1271,6 +1384,8 @@ static void load_samples(EditorWindow &window)
     select_tab(window, first);
 }
 
+static void apply_explorer_style(EditorWindow &window, bool win98_dark);
+
 // Every window shows the settings as they are now, in every group's shown tab. Hidden tabs take them up as they're
 // shown.
 static void show_settings_in_every_window()
@@ -1280,6 +1395,8 @@ static void show_settings_in_every_window()
         EditorWindow *window = dynamic_cast<EditorWindow *>(widget);
         if (!window)
             continue;
+
+        apply_explorer_style(*window, current_theme->win98Chrome);
 
         std::vector<TabGroup *> groups;
         collect_groups(window->root_splitter, groups);
@@ -3063,17 +3180,32 @@ static void show_run_location(void *context, const QUrl &link)
     center_caret(*view);
 }
 
-static void show_output(EditorWindow &window)
+static void show_output(EditorWindow &window, bool pop_out = false)
 {
+    bool created = false;
     if (!window.run_pane) {
         window.run_pane = new RunPane(&window);
         window.addDockWidget(Qt::BottomDockWidgetArea, window.run_pane);
-        window.resizeDocks({window.run_pane}, {170}, Qt::Vertical);
+        window.resizeDocks({window.run_pane}, {180}, Qt::Vertical);
         window.run_pane->link_clicked = show_run_location;
         window.run_pane->link_context = &window;
+        created = true;
+    }
+
+    if (pop_out && !window.run_pane->isFloating()) {
+        window.run_pane->setFloating(true);
+        window.run_pane->resize(720, 420);
+        window.run_pane->move(window.frameGeometry().center() - QPoint(360, 210));
+    } else if (pop_out && created) {
+        window.run_pane->resize(720, 420);
     }
 
     window.run_pane->show();
+    if (pop_out) {
+        window.run_pane->raise();
+        window.run_pane->activateWindow();
+        window.run_pane->output.setFocus();
+    }
 }
 
 // Runs the current tab, or stops the run going on. A tab with unsaved changes, or one never saved, runs from a
@@ -3088,7 +3220,8 @@ static void run_current_file(EditorWindow &window)
     if (!view)
         return;
 
-    show_output(window);
+    show_output(window, true);
+    window.run_pane->setWindowTitle(QStringLiteral("Output — ") + view->document.name);
     window.run_view = view;
     window.run_path = saved_path(*view);
     if (window.run_path.isEmpty() || view->text.modified || view->document.file_missing) {
@@ -3148,20 +3281,352 @@ static void load_editor_settings()
     apply_window_chrome(current_theme->win98Chrome);
 }
 
+//
+// The Explorer sidebar and left activity rail.
+//
+
+static const int EXPLORER_PATH_ROLE = Qt::UserRole;
+static const int EXPLORER_IS_DIR_ROLE = Qt::UserRole + 1;
+static const int EXPLORER_LOADED_ROLE = Qt::UserRole + 2;
+
+static void apply_explorer_style(EditorWindow &window, bool win98_dark)
+{
+    if (!window.activity_rail || !window.explorer_panel)
+        return;
+
+    if (win98_dark) {
+        window.activity_rail->setStyleSheet(QStringLiteral(
+            "QFrame#activityRail { background: #121212; border-right: 1px solid #B8B8B8; }"
+            "QFrame#activityRail QToolButton { background: transparent; border: none; border-left: 2px solid transparent; padding: 6px; }"
+            "QFrame#activityRail QToolButton:hover { background: #292929; }"
+            "QFrame#activityRail QToolButton:checked { background: #1C1C1C; border-left: 2px solid #FFFFFF; }"));
+        window.explorer_panel->setStyleSheet(QStringLiteral(
+            "QFrame#explorerPanel { background: #000000; border-right: 1px solid #B8B8B8; }"
+            "QFrame#explorerHeader { background: #121212; border-bottom: 1px solid #B8B8B8; }"
+            "QFrame#explorerHeader QLabel { color: #FFFFFF; font-weight: bold; }"
+            "QFrame#explorerHeader QToolButton { background: #1C1C1C; color: #FFFFFF; border: 1px solid #6E6E6E; border-top-color: #FFFFFF; border-left-color: #FFFFFF; padding: 1px 5px; }"
+            "QFrame#explorerHeader QToolButton:hover { background: #292929; border-color: #E0E0E0; }"
+            "QFrame#explorerHeader QToolButton:pressed { background: #292929; border: 1px solid #FFFFFF; border-top-color: #6E6E6E; border-left-color: #6E6E6E; }"
+            "QTreeWidget#explorerTree { background: #000000; color: #FFFFFF; border: none; outline: none; }"
+            "QTreeWidget#explorerTree::item { padding: 2px 4px; }"
+            "QTreeWidget#explorerTree::item:hover { background: #292929; }"
+            "QTreeWidget#explorerTree::item:selected { background: #3B3B3B; color: #FFFFFF; }"));
+    } else {
+        window.activity_rail->setStyleSheet(QStringLiteral(
+            "QFrame#activityRail { background: palette(window); border-right: 1px solid palette(mid); }"
+            "QFrame#activityRail QToolButton { background: transparent; border: none; border-left: 2px solid transparent; padding: 6px; }"
+            "QFrame#activityRail QToolButton:hover { background: palette(alternate-base); }"
+            "QFrame#activityRail QToolButton:checked { background: palette(alternate-base); border-left: 2px solid palette(highlight); }"));
+        window.explorer_panel->setStyleSheet(QStringLiteral(
+            "QFrame#explorerPanel { background: palette(base); border-right: 1px solid palette(mid); }"
+            "QFrame#explorerHeader { background: palette(window); border-bottom: 1px solid palette(mid); }"
+            "QFrame#explorerHeader QLabel { font-weight: bold; }"
+            "QFrame#explorerHeader QToolButton { background: transparent; border: 1px solid transparent; padding: 1px 5px; }"
+            "QFrame#explorerHeader QToolButton:hover { background: palette(alternate-base); border: 1px solid palette(mid); }"
+            "QTreeWidget#explorerTree { background: palette(base); border: none; outline: none; }"
+            "QTreeWidget#explorerTree::item { padding: 2px 4px; }"));
+    }
+}
+
+static void populate_explorer_directory(QTreeWidgetItem *parent, const QString &dir_path, QStyle *style)
+{
+    while (parent->childCount() > 0)
+        delete parent->takeChild(0);
+
+    QDir dir(dir_path);
+    QFileInfoList entries = dir.entryInfoList(
+        QDir::Dirs | QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
+        QDir::DirsFirst | QDir::IgnoreCase | QDir::Name);
+    QIcon folder_icon = style->standardIcon(QStyle::SP_DirIcon);
+    QIcon file_icon = style->standardIcon(QStyle::SP_FileIcon);
+
+    for (const QFileInfo &info : entries) {
+        QTreeWidgetItem *child = new QTreeWidgetItem(parent);
+        child->setText(0, info.fileName());
+        child->setToolTip(0, QDir::toNativeSeparators(info.absoluteFilePath()));
+        child->setData(0, EXPLORER_PATH_ROLE, info.absoluteFilePath());
+        bool is_dir = info.isDir();
+        child->setData(0, EXPLORER_IS_DIR_ROLE, is_dir);
+        child->setData(0, EXPLORER_LOADED_ROLE, false);
+        child->setIcon(0, is_dir ? folder_icon : file_icon);
+        if (is_dir)
+            new QTreeWidgetItem(child);    // placeholder so the expand arrow shows until expanded
+    }
+    parent->setData(0, EXPLORER_LOADED_ROLE, true);
+}
+
+static void set_explorer_visible(EditorWindow &window, bool visible, bool persist)
+{
+    if (!window.explorer_panel)
+        return;
+    window.explorer_panel->setVisible(visible);
+    if (visible && window.workspace_splitter) {
+        QList<int> sizes = window.workspace_splitter->sizes();
+        if (sizes.size() >= 2 && sizes[0] < 80) {
+            int total = sizes[0] + sizes[1];
+            int side = qMin(250, qMax(180, total / 4));
+            window.workspace_splitter->setSizes({side, qMax(200, total - side)});
+        }
+    }
+    if (window.explorer_action)
+        window.explorer_action->setChecked(visible);
+    if (window.rail_explorer_button)
+        window.rail_explorer_button->setChecked(visible);
+    if (persist) {
+        editor_settings.show_explorer = visible;
+        save_settings();
+    }
+}
+
+static void open_workspace_folder(EditorWindow &window, const QString &folder, bool persist)
+{
+    QFileInfo info(folder);
+    if (!info.exists() || !info.isDir())
+        return;
+
+    QString canonical = QDir::cleanPath(info.absoluteFilePath());
+    window.workspace_folder = canonical;
+    window.explorer_tree->clear();
+
+    QTreeWidgetItem *root = new QTreeWidgetItem(window.explorer_tree);
+    QString title = QDir(canonical).dirName();
+    if (title.isEmpty())
+        title = QDir::toNativeSeparators(canonical);
+    root->setText(0, title);
+    root->setToolTip(0, QDir::toNativeSeparators(canonical));
+    QFont bold = window.explorer_tree->font();
+    bold.setBold(true);
+    root->setFont(0, bold);
+    root->setData(0, EXPLORER_PATH_ROLE, canonical);
+    root->setData(0, EXPLORER_IS_DIR_ROLE, true);
+    populate_explorer_directory(root, canonical, window.style());
+    root->setExpanded(true);
+
+    window.explorer_stack->setCurrentIndex(1);
+    set_explorer_visible(window, true, persist);
+    if (persist) {
+        editor_settings.workspace_folder = canonical.toStdString();
+        save_settings();
+    }
+}
+
+static void choose_workspace_folder(EditorWindow &window)
+{
+    QString start = window.workspace_folder.isEmpty() ? QDir::homePath() : window.workspace_folder;
+    QString picked = QFileDialog::getExistingDirectory(&window, QStringLiteral("Open Folder"), start,
+                                                       QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
+    if (!picked.isEmpty())
+        open_workspace_folder(window, picked, true);
+}
+
+static void show_explorer_context_menu(EditorWindow &window, const QPoint &pos)
+{
+    QTreeWidgetItem *item = window.explorer_tree->itemAt(pos);
+    if (!item)
+        return;
+
+    QString path = item->data(0, EXPLORER_PATH_ROLE).toString();
+    bool is_dir = item->data(0, EXPLORER_IS_DIR_ROLE).toBool();
+    if (path.isEmpty())
+        return;
+
+    QMenu menu(&window);
+    QAction *open_action = is_dir ? menu.addAction(QStringLiteral("Open as Root Folder")) : menu.addAction(QStringLiteral("Open"));
+    QAction *refresh_action = is_dir ? menu.addAction(QStringLiteral("Refresh")) : nullptr;
+    menu.addSeparator();
+    QAction *reveal_action = menu.addAction(QStringLiteral("Reveal in File Explorer"));
+    QAction *copy_path_action = menu.addAction(QStringLiteral("Copy Path"));
+
+    QAction *chosen = menu.exec(window.explorer_tree->viewport()->mapToGlobal(pos));
+    if (!chosen)
+        return;
+    if (chosen == open_action) {
+        if (is_dir)
+            open_workspace_folder(window, path, true);
+        else
+            open_files(window, {path});
+    } else if (chosen == refresh_action) {
+        populate_explorer_directory(item, path, window.style());
+        item->setExpanded(true);
+    } else if (chosen == reveal_action) {
+        QString dir_to_open = is_dir ? path : QFileInfo(path).absolutePath();
+        QDesktopServices::openUrl(QUrl::fromLocalFile(dir_to_open));
+    } else if (chosen == copy_path_action) {
+        QApplication::clipboard()->setText(QDir::toNativeSeparators(path));
+    }
+}
+
 // A window with no tabs yet.
 static EditorWindow *create_window()
 {
     EditorWindow *window = new EditorWindow;
     window->setAttribute(Qt::WA_DeleteOnClose);
-    window->resize(1040, 720);
-    window->setMinimumSize(510, 340);
+    window->resize(1180, 740);
+    window->setMinimumSize(560, 360);
     window->setWindowTitle(QStringLiteral("Retina Code"));
     window->setAcceptDrops(true);
+
+    // Left activity rail (Explorer, Open Folder, Find, Output, Settings).
+    QFrame *rail = new QFrame(window);
+    rail->setObjectName(QStringLiteral("activityRail"));
+    rail->setFixedWidth(40);
+    QVBoxLayout *rail_layout = new QVBoxLayout(rail);
+    rail_layout->setContentsMargins(0, 4, 0, 4);
+    rail_layout->setSpacing(2);
+
+    auto add_rail_button = [&](RailGlyph glyph, const QString &tip, bool checkable) {
+        QToolButton *button = new QToolButton(rail);
+        button->setIcon(make_rail_icon(glyph));
+        button->setIconSize(QSize(20, 20));
+        button->setFixedSize(39, 36);
+        button->setAutoRaise(true);
+        button->setCheckable(checkable);
+        button->setToolTip(tip);
+        button->setAccessibleName(tip);
+        rail_layout->addWidget(button);
+        return button;
+    };
+
+    window->rail_explorer_button = add_rail_button(RAIL_EXPLORER, QStringLiteral("Explorer (Ctrl+B)"), true);
+    QToolButton *rail_open_folder = add_rail_button(RAIL_FOLDER, QStringLiteral("Open Folder… (Ctrl+K, Ctrl+O)"), false);
+    QToolButton *rail_find = add_rail_button(RAIL_FIND, QStringLiteral("Find (Ctrl+F)"), false);
+    QToolButton *rail_output = add_rail_button(RAIL_OUTPUT, QStringLiteral("Output"), false);
+    rail_layout->addStretch(1);
+    QToolButton *rail_settings = add_rail_button(RAIL_SETTINGS, QStringLiteral("Settings… (Ctrl+,)"), false);
+    window->activity_rail = rail;
+
+    // Collapsible Explorer sidebar panel.
+    QFrame *explorer_panel = new QFrame(window);
+    explorer_panel->setObjectName(QStringLiteral("explorerPanel"));
+    explorer_panel->setMinimumWidth(160);
+    QVBoxLayout *explorer_layout = new QVBoxLayout(explorer_panel);
+    explorer_layout->setContentsMargins(0, 0, 0, 0);
+    explorer_layout->setSpacing(0);
+
+    QFrame *explorer_header = new QFrame(explorer_panel);
+    explorer_header->setObjectName(QStringLiteral("explorerHeader"));
+    explorer_header->setFixedHeight(28);
+    QHBoxLayout *header_layout = new QHBoxLayout(explorer_header);
+    header_layout->setContentsMargins(8, 2, 4, 2);
+    header_layout->setSpacing(4);
+    QLabel *explorer_title = new QLabel(QStringLiteral("Explorer"), explorer_header);
+    QToolButton *open_folder_btn = new QToolButton(explorer_header);
+    open_folder_btn->setText(QStringLiteral("Open…"));
+    open_folder_btn->setToolTip(QStringLiteral("Open Folder…"));
+    QToolButton *refresh_btn = new QToolButton(explorer_header);
+    refresh_btn->setText(QString::fromUtf16(u"\u21BB"));
+    refresh_btn->setToolTip(QStringLiteral("Refresh Explorer"));
+    QToolButton *collapse_btn = new QToolButton(explorer_header);
+    collapse_btn->setText(QString::fromUtf16(u"\u229F"));
+    collapse_btn->setToolTip(QStringLiteral("Collapse Folders"));
+    header_layout->addWidget(explorer_title);
+    header_layout->addStretch(1);
+    header_layout->addWidget(open_folder_btn);
+    header_layout->addWidget(refresh_btn);
+    header_layout->addWidget(collapse_btn);
+
+    QStackedWidget *explorer_stack = new QStackedWidget(explorer_panel);
+    QWidget *empty_page = new QWidget(explorer_stack);
+    QVBoxLayout *empty_layout = new QVBoxLayout(empty_page);
+    empty_layout->setContentsMargins(14, 18, 14, 14);
+    empty_layout->setSpacing(10);
+    QLabel *empty_label = new QLabel(QStringLiteral("You have not yet opened a folder."), empty_page);
+    empty_label->setWordWrap(true);
+    QPushButton *empty_open_btn = new QPushButton(QStringLiteral("Open Folder…"), empty_page);
+    empty_layout->addWidget(empty_label);
+    empty_layout->addWidget(empty_open_btn);
+    empty_layout->addStretch(1);
+
+    QTreeWidget *explorer_tree = new QTreeWidget(explorer_stack);
+    explorer_tree->setObjectName(QStringLiteral("explorerTree"));
+    explorer_tree->setHeaderHidden(true);
+    explorer_tree->setAnimated(false);
+    explorer_tree->setIndentation(14);
+    explorer_tree->setUniformRowHeights(true);
+    explorer_tree->setFrameShape(QFrame::NoFrame);
+    explorer_tree->setContextMenuPolicy(Qt::CustomContextMenu);
+    explorer_tree->setAccessibleName(QStringLiteral("Explorer files"));
+
+    explorer_stack->addWidget(empty_page);
+    explorer_stack->addWidget(explorer_tree);
+    explorer_layout->addWidget(explorer_header);
+    explorer_layout->addWidget(explorer_stack, 1);
+
+    window->explorer_panel = explorer_panel;
+    window->explorer_header = explorer_header;
+    window->explorer_stack = explorer_stack;
+    window->explorer_tree = explorer_tree;
 
     window->root_splitter = make_splitter(Qt::Horizontal);
     window->active_group = make_group(*window);
     window->root_splitter->addWidget(window->active_group);
-    window->setCentralWidget(window->root_splitter);
+
+    window->workspace_splitter = make_splitter(Qt::Horizontal);
+    window->workspace_splitter->addWidget(explorer_panel);
+    window->workspace_splitter->addWidget(window->root_splitter);
+    window->workspace_splitter->setStretchFactor(0, 0);
+    window->workspace_splitter->setStretchFactor(1, 1);
+    window->workspace_splitter->setSizes({240, 900});
+
+    QWidget *central = new QWidget(window);
+    QHBoxLayout *central_layout = new QHBoxLayout(central);
+    central_layout->setContentsMargins(0, 0, 0, 0);
+    central_layout->setSpacing(0);
+    central_layout->addWidget(rail);
+    central_layout->addWidget(window->workspace_splitter, 1);
+    window->setCentralWidget(central);
+
+    QObject::connect(window->rail_explorer_button, &QToolButton::clicked, window, [window](bool checked) {
+        set_explorer_visible(*window, checked, true);
+    });
+    QObject::connect(rail_open_folder, &QToolButton::clicked, window, [window]() { choose_workspace_folder(*window); });
+    QObject::connect(open_folder_btn, &QToolButton::clicked, window, [window]() { choose_workspace_folder(*window); });
+    QObject::connect(empty_open_btn, &QPushButton::clicked, window, [window]() { choose_workspace_folder(*window); });
+    QObject::connect(refresh_btn, &QToolButton::clicked, window, [window]() {
+        if (!window->workspace_folder.isEmpty())
+            open_workspace_folder(*window, window->workspace_folder, false);
+    });
+    QObject::connect(collapse_btn, &QToolButton::clicked, window, [window]() {
+        if (QTreeWidgetItem *root = window->explorer_tree->topLevelItem(0)) {
+            for (int i = 0; i < root->childCount(); ++i)
+                root->child(i)->setExpanded(false);
+            root->setExpanded(true);
+        }
+    });
+    QObject::connect(rail_find, &QToolButton::clicked, window, [window]() {
+        stop_finding_in_preview(*window);
+        window->found_preview = nullptr;
+        show_find_bar(*window, false);
+    });
+    QObject::connect(rail_output, &QToolButton::clicked, window, [window]() {
+        if (window->run_pane && window->run_pane->isVisible())
+            window->run_pane->hide();
+        else
+            show_output(*window);
+    });
+    QObject::connect(rail_settings, &QToolButton::clicked, window, [window]() { show_settings_window(*window); });
+
+    QObject::connect(explorer_tree, &QTreeWidget::itemExpanded, window, [window](QTreeWidgetItem *item) {
+        if (item->data(0, EXPLORER_IS_DIR_ROLE).toBool() && !item->data(0, EXPLORER_LOADED_ROLE).toBool())
+            populate_explorer_directory(item, item->data(0, EXPLORER_PATH_ROLE).toString(), window->style());
+    });
+    QObject::connect(explorer_tree, &QTreeWidget::itemClicked, window, [window](QTreeWidgetItem *item) {
+        QString path = item->data(0, EXPLORER_PATH_ROLE).toString();
+        if (path.isEmpty())
+            return;
+        if (item->data(0, EXPLORER_IS_DIR_ROLE).toBool())
+            item->setExpanded(!item->isExpanded());
+        else
+            open_files(*window, {path});
+    });
+    QObject::connect(explorer_tree, &QTreeWidget::customContextMenuRequested, window, [window](const QPoint &pos) {
+        show_explorer_context_menu(*window, pos);
+    });
+
+    apply_explorer_style(*window, current_theme && current_theme->win98Chrome);
+    if (!editor_settings.workspace_folder.empty())
+        open_workspace_folder(*window, QString::fromStdString(editor_settings.workspace_folder), false);
+    set_explorer_visible(*window, editor_settings.show_explorer, false);
 
     // The status bar: the caret's line and column, the language picker, the encoding and font size, and on Windows
     // the memory. The picker lists Auto Detect, Plain Text, then the other languages by name.
@@ -3192,6 +3657,8 @@ static EditorWindow *create_window()
     add_command(file_menu, "New &Window", COMMAND_NEW_WINDOW, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N), QKeySequence::UnknownKey)->setAutoRepeat(false);
     file_menu->addSeparator();
     add_command(file_menu, "&Open…", COMMAND_OPEN, none, QKeySequence::Open)->setIcon(window->style()->standardIcon(QStyle::SP_DirOpenIcon));
+    add_command(file_menu, "Open &Folder…", COMMAND_OPEN_FOLDER, QKeySequence(Qt::CTRL | Qt::Key_K, Qt::CTRL | Qt::Key_O), QKeySequence::UnknownKey)
+        ->setIcon(window->style()->standardIcon(QStyle::SP_DirIcon));
     add_command(file_menu, "&Save", COMMAND_SAVE, none, QKeySequence::Save)->setAutoRepeat(false);
     add_command(file_menu, "Save &As…", COMMAND_SAVE_AS, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), QKeySequence::UnknownKey)->setAutoRepeat(false);
     file_menu->addSeparator();
@@ -3249,6 +3716,9 @@ static EditorWindow *create_window()
     add_command(view_menu, "Zoom &Out", COMMAND_ZOOM_OUT, none, QKeySequence::ZoomOut);
     add_command(view_menu, "&Reset Zoom", COMMAND_RESET_ZOOM, QKeySequence(Qt::CTRL | Qt::Key_0), QKeySequence::UnknownKey);
     view_menu->addSeparator();
+    window->explorer_action = add_command(view_menu, "&Explorer", COMMAND_EXPLORER, QKeySequence(Qt::CTRL | Qt::Key_B), QKeySequence::UnknownKey);
+    window->explorer_action->setCheckable(true);
+    window->explorer_action->setChecked(editor_settings.show_explorer);
     add_command(view_menu, "&Output", COMMAND_OUTPUT, none, QKeySequence::UnknownKey);
     view_menu->addSeparator();
     window->line_numbers_action = add_command(view_menu, "Show &Line Numbers", COMMAND_LINE_NUMBERS, none, QKeySequence::UnknownKey);
@@ -3552,6 +4022,7 @@ void EditorWindow::command_chosen(QAction *action)
         case COMMAND_NEW_TAB: new_tab(*this); break;
         case COMMAND_NEW_WINDOW: new_window(); break;
         case COMMAND_OPEN: open_files(*this, QFileDialog::getOpenFileNames(this, QStringLiteral("Open Source Files"))); break;
+        case COMMAND_OPEN_FOLDER: choose_workspace_folder(*this); break;
         case COMMAND_SAVE: save_tab(*this, view, false); break;
         case COMMAND_SAVE_AS: save_tab(*this, view, true); break;
         case COMMAND_RUN: run_current_file(*this); break;
@@ -3639,6 +4110,7 @@ void EditorWindow::command_chosen(QAction *action)
         case COMMAND_ZOOM_IN: zoom(editor_settings.font_size + 1); break;
         case COMMAND_ZOOM_OUT: zoom(editor_settings.font_size - 1); break;
         case COMMAND_RESET_ZOOM: zoom(EditorSettings().font_size); break;
+        case COMMAND_EXPLORER: set_explorer_visible(*this, action->isChecked(), true); break;
         case COMMAND_OUTPUT: show_output(*this); break;
 
         // Line numbers and Vim mode are on for every tab or none.
@@ -3920,7 +4392,7 @@ static void drop_tab(TextView *view, DropTarget target, TabGroup *group, int ind
             window->winId();
             window->layout()->activate();
             QMargins frame = window->windowHandle()->frameMargins();
-            QPoint tab_in_window = window->centralWidget()->pos();
+            QPoint tab_in_window = window->root_splitter->mapTo(window, QPoint(0, 0));
             window->move(global - grab_offset - tab_in_window - QPoint(frame.left(), frame.top()));
             window->show();
             window->raise();
@@ -4137,13 +4609,14 @@ void EditorWindow::closeEvent(QCloseEvent *event)
     event->accept();
 }
 
-// The local files a drag carries.
+// The local files and folders a drag carries.
 static QStringList dropped_files(const QMimeData *mime)
 {
     QStringList paths;
     for (const QUrl &url : mime->urls()) {
         QString path = url.toLocalFile();
-        if (!path.isEmpty() && QFileInfo(path).isFile())
+        QFileInfo info(path);
+        if (!path.isEmpty() && (info.isFile() || info.isDir()))
             paths.append(path);
     }
 
@@ -4207,7 +4680,15 @@ void EditorWindow::open_dropped_files()
 {
     QStringList paths = dropped_paths;
     dropped_paths.clear();
-    open_files(*this, paths);
+    QStringList files;
+    for (const QString &path : paths) {
+        if (QFileInfo(path).isDir())
+            open_workspace_folder(*this, path, true);
+        else
+            files.append(path);
+    }
+    if (!files.isEmpty())
+        open_files(*this, files);
 }
 
 // The arrow left of the find bar shows or hides the replace row.

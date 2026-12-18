@@ -1164,8 +1164,7 @@ static void show_settings_in_view(TextView &view)
     set_vim_mode(view, editor_settings.vim_mode);
 }
 
-// The window shows the active group's current tab in its title, the language picker, and the status bar, and the
-// tab takes up the find bar's search.
+// The language picker and status bar show the active group's current tab, which takes up the find bar's search.
 static void show_active_tab(EditorWindow &window)
 {
     TextView *view = active_view(window);
@@ -1183,7 +1182,6 @@ static void show_active_tab(EditorWindow &window)
     window.vim_mode_action->setChecked(editor_settings.vim_mode);
     if (window.crt_filter_action)
         window.crt_filter_action->setChecked(crt_is_active(*current_theme, editor_settings.crt));
-    window.setWindowTitle(view ? view->document.name + QStringLiteral(" — Retina Code") : QStringLiteral("Retina Code"));
     update_language_picker(window);
     update_status(window);
 }

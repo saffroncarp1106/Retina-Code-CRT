@@ -28,6 +28,7 @@ xcrun --sdk macosx clang++ \
     -o "$macos/Retina Code"
 
 cp "$project_dir/resources/Info.plist" "$app/Contents/Info.plist"
+cp "$project_dir/resources/retina-code.icns" "$resources/retina-code.icns"
 cp "$project_dir/THEME_CREDITS.txt" "$resources/THEME_CREDITS.txt"
 cp "$source_dir/mac_appkit/LispDebug.lisp" "$resources/LispDebug.lisp"
 cp "$source_dir/mac_appkit/AliveLSP.ros" "$resources/AliveLSP.ros"

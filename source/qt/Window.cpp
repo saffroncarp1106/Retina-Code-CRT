@@ -3795,8 +3795,14 @@ static EditorWindow *create_window()
     window->encoding_label = new QLabel(window);
     window->encoding_label->setToolTip(QStringLiteral("Editor font size in logical pixels, before display scaling."));
     window->statusBar()->addWidget(window->position_label);
-    window->statusBar()->addPermanentWidget(window->language_picker);
+#ifdef SHOWS_MEMORY
+    window->memory_label = new QLabel(window);
+    window->memory_label->setToolTip(QStringLiteral("Resident memory for this process. MB = 1,000,000 bytes."));
+    window->statusBar()->addPermanentWidget(window->memory_label);
+    window->memory_timer = window->startTimer(2000);
+#endif
     window->statusBar()->addPermanentWidget(window->encoding_label);
+    window->statusBar()->addPermanentWidget(window->language_picker);
 
     // The menus.
     QKeySequence none;
@@ -3890,13 +3896,6 @@ static EditorWindow *create_window()
     QObject::connect(window->menuBar(), &QMenuBar::triggered, window, &EditorWindow::command_chosen);
     QObject::connect(qApp, &QApplication::focusChanged, window, &EditorWindow::focus_changed);
     QObject::connect(window->language_picker, &QComboBox::activated, window, &EditorWindow::language_chosen);
-
-#ifdef SHOWS_MEMORY
-    window->memory_label = new QLabel(window);
-    window->memory_label->setToolTip(QStringLiteral("Resident memory for this process. MB = 1,000,000 bytes."));
-    window->statusBar()->addPermanentWidget(window->memory_label);
-    window->memory_timer = window->startTimer(2000);
-#endif
 
     show_active_tab(*window);
     return window;

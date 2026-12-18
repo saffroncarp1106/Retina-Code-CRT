@@ -10,6 +10,8 @@
     <string>Retina Code</string>
     <key>CFBundleDisplayName</key>
     <string>Retina Code</string>
+    <key>CFBundleIconFile</key>
+    <string>retina-code.icns</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

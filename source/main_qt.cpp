@@ -41,6 +41,17 @@ int main(int argc, char **argv)
     arguments.push_back(nullptr);
     QApplication app(argument_count, arguments.data());
     app.setApplicationName(QStringLiteral("Retina Code"));
+#ifdef Q_OS_WIN
+    // Use the same embedded icon for Qt windows and the executable.
+    QIcon app_icon;
+    const HMODULE module = GetModuleHandleW(nullptr);
+    for (int size : {16, 24, 32, 48, 64, 256}) {
+        const auto icon = static_cast<HICON>(LoadImageW(module, L"IDI_ICON1", IMAGE_ICON, size, size, LR_SHARED));
+        if (icon)
+            app_icon.addPixmap(QPixmap::fromImage(QImage::fromHICON(icon)));
+    }
+    app.setWindowIcon(app_icon);
+#endif
     load_bundled_fonts();
     use_dark_widgets(app);
 
